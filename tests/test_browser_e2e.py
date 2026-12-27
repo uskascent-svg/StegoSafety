@@ -4,6 +4,7 @@ import io
 import subprocess
 import sys
 import time
+import zipfile
 from pathlib import Path
 
 import numpy as np
@@ -148,3 +149,39 @@ def test_file_roundtrip_and_tamper_detection(browser_page, carrier, tmp_path):
     page.get_by_role("button", name="Decrypt & extract information").click()
     page.wait_for_function("document.querySelector('#status').innerText.includes('damaged/tampered')")
     assert "damaged/tampered" in page.locator("#status").inner_text()
+
+
+
+def test_browser_multi_file_bundle_roundtrip(browser_page, carrier, tmp_path):
+    page = browser_page
+    page.locator("#image").set_input_files(str(carrier))
+    page.locator("#payloadType").select_option("bundle")
+    page.locator("#payload").set_input_files([
+        {"name": "readme.txt", "mimeType": "text/plain", "buffer": b"ASCENT multi-file bundle"},
+        {"name": "settings.json", "mimeType": "application/json", "buffer": b'{"mode":"secure"}'},
+        {"name": "sample.bin", "mimeType": "application/octet-stream", "buffer": bytes(range(128))},
+    ])
+    page.locator("#password").fill(PASSWORD)
+    downloads = []
+    page.on("download", lambda item: downloads.append(item))
+    page.get_by_role("button", name="Encrypt & hide in image").click()
+    page.wait_for_function("document.querySelector('#status').innerText.includes('Success') || document.querySelector('#status').classList.contains('error')", timeout=45000)
+    assert "Success" in page.locator("#status").inner_text(), page.locator("#status").inner_text()
+    assert downloads, "No encrypted PNG download"
+    stego = tmp_path / "bundle-stego.png"
+    downloads[-1].save_as(stego)
+
+    page.get_by_role("button", name="Extract").click()
+    page.locator("#image").set_input_files(str(stego))
+    page.locator("#password").fill(PASSWORD)
+    recovered = []
+    page.on("download", lambda item: recovered.append(item))
+    page.get_by_role("button", name="Decrypt & extract information").click()
+    page.wait_for_function("document.querySelector('#status').innerText.includes('bundle recovered') || document.querySelector('#status').classList.contains('error')")
+    assert recovered, page.locator("#status").inner_text()
+    archive_path = tmp_path / "recovered.zip"
+    recovered[-1].save_as(archive_path)
+    with zipfile.ZipFile(archive_path) as archive:
+        assert archive.read("readme.txt") == b"ASCENT multi-file bundle"
+        assert archive.read("settings.json") == b'{"mode":"secure"}'
+        assert archive.read("sample.bin") == bytes(range(128))
