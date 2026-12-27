@@ -77,7 +77,13 @@ def test_text_roundtrip_wrong_password_and_inspection(browser_page, carrier, tmp
     downloads[-1].save_as(stego)
     assert decode_png(stego.read_bytes(), PASSWORD).data == "Browser-side round-trip 🔐".encode("utf-8")
 
+    # A fresh page must still extract the portable PNG; hidden Hide-only fields
+    # must not block the browser from dispatching the form submit event.
+    page.reload(wait_until="domcontentloaded")
     page.get_by_role("button", name="Extract").click()
+    assert page.locator("#message").is_hidden()
+    assert page.locator("#message").evaluate("(el) => el.required") is False
+    assert page.locator("#payload").evaluate("(el) => el.required") is False
     page.locator("#image").set_input_files(str(stego))
     page.locator("#password").fill(PASSWORD)
     page.get_by_role("button", name="Decrypt & extract information").click()
