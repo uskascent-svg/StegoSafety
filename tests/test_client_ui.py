@@ -25,7 +25,7 @@ def test_browser_does_not_post_secrets_to_api():
 
 def test_inline_browser_javascript_parses():
     html = PAGE.read_text(encoding="utf-8")
-    scripts = re.findall(r"<script>([\\s\\S]*?)</script>", html)
+    scripts = re.findall(r"<script>(.*?)</script>", html, flags=re.DOTALL)
     assert scripts, "Expected inline application script"
     result = subprocess.run(
         ["node", "--check", "-"],
