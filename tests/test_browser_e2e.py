@@ -80,7 +80,7 @@ def test_text_roundtrip_wrong_password_and_inspection(browser_page, carrier, tmp
     page.locator("#image").set_input_files(str(stego))
     page.locator("#password").fill(PASSWORD)
     page.get_by_role("button", name="Decrypt & extract information").click()
-    page.locator("#recovered").wait_for(state="visible")
+    page.wait_for_function("document.querySelector('#recovered').value === 'Browser-side round-trip 🔐'")
     assert page.locator("#recovered").input_value() == "Browser-side round-trip 🔐"
 
     # Verify that browser extraction accepts the Python engine's exact v1 envelope.
@@ -90,14 +90,17 @@ def test_text_roundtrip_wrong_password_and_inspection(browser_page, carrier, tmp
     page.locator("#image").set_input_files(str(py_path))
     page.locator("#password").fill(PASSWORD)
     page.locator("#submit").click()
+    page.wait_for_function("document.querySelector('#recovered').value === 'Python-originated message'")
     assert page.locator("#recovered").input_value() == "Python-originated message"
 
     page.locator("#password").fill("wrong password passphrase")
     page.get_by_role("button", name="Decrypt & extract information").click()
+    page.wait_for_function("document.querySelector('#status').innerText.includes('Incorrect password')")
     assert "Incorrect password" in page.locator("#status").inner_text()
 
     page.locator("#inspectTab").click()
     page.locator("#submit").click()
+    page.wait_for_function("document.querySelector('#metrics').innerText.includes('Detected')")
     assert "Detected" in page.locator("#metrics").inner_text()
     assert not any(method == "POST" for method, _ in requests)
 
