@@ -116,7 +116,7 @@ def test_file_roundtrip_and_tamper_detection(browser_page, carrier, tmp_path):
     downloads = []
     page.on("download", lambda item: downloads.append(item))
     page.get_by_role("button", name="Encrypt & hide in image").click()
-    page.wait_for_function("document.querySelector('#status').classList.contains('show')", timeout=45000)
+    page.wait_for_function("document.querySelector('#status').innerText.includes('Success') || document.querySelector('#status').classList.contains('error')", timeout=45000)
     assert "Success" in page.locator("#status").inner_text(), page.locator("#status").inner_text()
     assert downloads, "No PNG download event"
     stego = tmp_path / "stego-file.png"
