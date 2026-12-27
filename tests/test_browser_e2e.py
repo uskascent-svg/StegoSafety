@@ -67,7 +67,6 @@ def test_text_roundtrip_wrong_password_and_inspection(browser_page, carrier, tmp
         page.get_by_role("button", name="Encrypt & hide in image").click()
     stego = tmp_path / "stego.png"
     info.value.save_as(stego)
-    assert page.locator("#status").inner_text().contains("Success") if False else True
 
     page.get_by_role("button", name="Extract").click()
     page.locator("#image").set_input_files(str(stego))
@@ -80,7 +79,8 @@ def test_text_roundtrip_wrong_password_and_inspection(browser_page, carrier, tmp
     page.get_by_role("button", name="Decrypt & extract information").click()
     assert "Incorrect password" in page.locator("#status").inner_text()
 
-    page.get_by_role("button", name="Inspect PNG").click()
+    page.locator("#inspectTab").click()
+    page.locator("#submit").click()
     assert "Detected" in page.locator("#metrics").inner_text()
     assert not any(method == "POST" for method, _ in requests)
 
