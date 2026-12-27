@@ -7,10 +7,10 @@ A browser-side, password-protected image vault. It encrypts text or a file with 
 Open the live app: https://ascent-stegosafety.onrender.com Select one of the three modes:
 
 - **Hide:** choose an opaque PNG, enter text or select a file, set one passphrase, and download the encrypted PNG.
-- **Extract:** upload that exact PNG and enter the same passphrase. Text is displayed; files are downloaded with their original filename.
+- **Extract:** upload that exact PNG and enter the same passphrase. Text is displayed; files are downloaded with their original filename; ZIP bundles are downloaded as one archive.
 - **Inspect PNG:** view dimensions, estimated payload capacity, envelope size and whether the StegoSafety v1 marker is present. Hide and Extract also report local Argon2id and total-processing timings. This is a format check, not a general steganography detector.
 
-The browser performs key derivation, encryption/decryption, and pixel processing locally. The image, password and secret payload are not submitted to an ASCENT API. The static host serves the page and does not receive the form contents. The page loads a pinned libsodium wrapper bundle from jsDelivr; the browser therefore needs network access to that CDN for cryptographic functions.
+The browser performs key derivation, encryption/decryption, and pixel processing locally. The image, password and secret payload are not submitted to an ASCENT API. The static host serves the page and does not receive the form contents. The page loads pinned libsodium and JSZip bundles from jsDelivr; the browser therefore needs network access to that CDN for cryptographic functions.
 
 ## Cryptographic format
 
@@ -23,7 +23,7 @@ The browser performs key derivation, encryption/decryption, and pixel processing
 
 ## Limits and compatibility
 
-- PNG only; opaque images only in the browser app; 15 MiB carrier; 20 million pixels; 4 MiB payload.
+- PNG only; opaque images only in the browser app; 15 MiB carrier; 20 million pixels; 8 MiB payload ceiling (the carrier's actual LSB capacity may be lower). The browser accepts arbitrary single-file formats and up to 50 files in a compressed ZIP bundle, including PDF, Office documents, images, audio, video, JSON, CSV, source code and existing archives.
 - Preserve the downloaded PNG unchanged. JPEG conversion, resizing, recompression, transparency transformations, and social-media processing may destroy embedded data.
 - LSB steganography is not invisible to forensic analysis. Encryption protects confidentiality and integrity; it does not make the existence of a payload undetectable.
 - Losing the passphrase means the payload cannot be recovered.
