@@ -146,4 +146,5 @@ def test_file_roundtrip_and_tamper_detection(browser_page, carrier, tmp_path):
     page.locator("#image").set_input_files(str(tampered))
     page.locator("#password").fill(PASSWORD)
     page.get_by_role("button", name="Decrypt & extract information").click()
+    page.wait_for_function("document.querySelector('#status').innerText.includes('damaged/tampered')")
     assert "damaged/tampered" in page.locator("#status").inner_text()
