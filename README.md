@@ -4,11 +4,11 @@ A browser-side, password-protected image vault. It encrypts text or a file with 
 
 ## Use the web app
 
-Open the deployed site (link is published in the repository once deployment is live). Select one of the three modes:
+Open the live app: https://ascent-stegosafety.onrender.com Select one of the three modes:
 
 - **Hide:** choose an opaque PNG, enter text or select a file, set one passphrase, and download the encrypted PNG.
 - **Extract:** upload that exact PNG and enter the same passphrase. Text is displayed; files are downloaded with their original filename.
-- **Inspect PNG:** view dimensions, estimated payload capacity and whether the StegoSafety v1 marker is present. This is a format check, not a general steganography detector.
+- **Inspect PNG:** view dimensions, estimated payload capacity, envelope size and whether the StegoSafety v1 marker is present. Hide and Extract also report local Argon2id and total-processing timings. This is a format check, not a general steganography detector.
 
 The browser performs key derivation, encryption/decryption, and pixel processing locally. The image, password and secret payload are not submitted to an ASCENT API. The static host serves the page and does not receive the form contents. The page loads a pinned libsodium wrapper bundle from jsDelivr; the browser therefore needs network access to that CDN for cryptographic functions.
 
