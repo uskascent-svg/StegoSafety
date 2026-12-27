@@ -15,5 +15,6 @@ jobs:
         with:
           node-version: '22'
       - run: python -m pip install --upgrade pip
-      - run: pip install -e . pytest httpx2
+      - run: pip install -e . pytest httpx2 playwright
+      - run: python -m playwright install --with-deps chromium
       - run: pytest -q
