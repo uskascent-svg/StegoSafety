@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 from PIL import Image
 from playwright.sync_api import sync_playwright
+from stegosafety.core import decode_png, encode_png
 
 ROOT = Path(__file__).resolve().parents[1]
 PAGE_DIR = ROOT / "web"
@@ -67,6 +68,7 @@ def test_text_roundtrip_wrong_password_and_inspection(browser_page, carrier, tmp
         page.get_by_role("button", name="Encrypt & hide in image").click()
     stego = tmp_path / "stego.png"
     info.value.save_as(stego)
+    assert decode_png(stego.read_bytes(), PASSWORD).data == "Browser-side round-trip 🔐".encode("utf-8")
 
     page.get_by_role("button", name="Extract").click()
     page.locator("#image").set_input_files(str(stego))
@@ -74,6 +76,15 @@ def test_text_roundtrip_wrong_password_and_inspection(browser_page, carrier, tmp
     page.get_by_role("button", name="Decrypt & extract information").click()
     page.locator("#recovered").wait_for(state="visible")
     assert page.locator("#recovered").input_value() == "Browser-side round-trip 🔐"
+
+    # Verify that browser extraction accepts the Python engine's exact v1 envelope.
+    py_stego, _ = encode_png(carrier.read_bytes(), b"Python-originated message", PASSWORD, {"kind": "text", "filename": "message.txt", "media_type": "text/plain; charset=utf-8"})
+    py_path = tmp_path / "python-stego.png"
+    py_path.write_bytes(py_stego)
+    page.locator("#image").set_input_files(str(py_path))
+    page.locator("#password").fill(PASSWORD)
+    page.locator("#submit").click()
+    assert page.locator("#recovered").input_value() == "Python-originated message"
 
     page.locator("#password").fill("wrong password passphrase")
     page.get_by_role("button", name="Decrypt & extract information").click()
