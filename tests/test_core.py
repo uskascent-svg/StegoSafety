@@ -1,0 +1,68 @@
+from __future__ import annotations
+
+import io
+import numpy as np
+import pytest
+from PIL import Image
+
+from stegosafety.core import CapacityError, DecryptionError, decode_png, encode_png, inspect_png
+
+PASSWORD = "correct horse battery staple"
+
+
+def make_png(width: int = 800, height: int = 800, mode: str = "RGB") -> bytes:
+    if mode == "RGBA":
+        array = np.zeros((height, width, 4), dtype=np.uint8)
+        array[:, :, 0], array[:, :, 1], array[:, :, 2], array[:, :, 3] = 80, 120, 160, 255
+    else:
+        array = np.full((height, width, 3), [80, 120, 160], dtype=np.uint8)
+    output = io.BytesIO()
+    Image.fromarray(array).save(output, format="PNG")
+    return output.getvalue()
+
+
+def test_text_round_trip_and_inspection() -> None:
+    source = make_png(mode="RGBA")
+    secret = "ASCENT StegoSafety: confidential test message 🔐".encode()
+    stego, stats = encode_png(source, secret, PASSWORD, {"kind": "text", "filename": "message.txt", "media_type": "text/plain"})
+    recovered = decode_png(stego, PASSWORD)
+    assert recovered.data == secret
+    assert recovered.metadata["kind"] == "text"
+    assert stats["payload_bytes"] == len(secret)
+    report = inspect_png(stego)
+    assert report["supported_stegosafety_envelope_found"] is True
+    assert report["format"] == "PNG"
+
+
+def test_binary_file_round_trip() -> None:
+    binary = bytes(range(256)) * 7
+    stego, _ = encode_png(make_png(), binary, PASSWORD, {"kind": "file", "filename": "sample.dat", "media_type": "application/octet-stream"})
+    recovered = decode_png(stego, PASSWORD)
+    assert recovered.data == binary
+    assert recovered.metadata["filename"] == "sample.dat"
+
+
+def test_wrong_passphrase_is_rejected() -> None:
+    stego, _ = encode_png(make_png(), b"private data", PASSWORD, {"kind": "text"})
+    with pytest.raises(DecryptionError):
+        decode_png(stego, "this is the wrong passphrase")
+
+
+def test_capacity_is_checked_before_processing() -> None:
+    with pytest.raises(CapacityError):
+        encode_png(make_png(64, 64), b"x" * 3000, PASSWORD, {"kind": "file"})
+
+
+def test_ciphertext_tampering_is_rejected() -> None:
+    from stegosafety.core import HEADER
+    stego, _ = encode_png(make_png(), b"tamper test", PASSWORD, {"kind": "text"})
+    image = Image.open(io.BytesIO(stego)).convert("RGB")
+    array = np.array(image, copy=True)
+    channel_index = 32 + HEADER.size * 8
+    pixel_index, channel = divmod(channel_index, 3)
+    y, x = divmod(pixel_index, image.width)
+    array[y, x, channel] ^= 1
+    output = io.BytesIO()
+    Image.fromarray(array).save(output, format="PNG")
+    with pytest.raises(DecryptionError):
+        decode_png(output.getvalue(), PASSWORD)
