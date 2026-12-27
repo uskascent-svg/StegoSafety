@@ -69,7 +69,7 @@ def test_text_roundtrip_wrong_password_and_inspection(browser_page, carrier, tmp
     page.locator("#password").fill(PASSWORD)
     page.locator("#message").fill("Browser-side round-trip 🔐")
     page.get_by_role("button", name="Encrypt & hide in image").click()
-    page.wait_for_function("document.querySelector('#status').classList.contains('show')", timeout=45000)
+    page.wait_for_function("document.querySelector('#status').innerText.includes('Success') || document.querySelector('#status').classList.contains('error')", timeout=45000)
     assert "Success" in page.locator("#status").inner_text(), f"{page.locator('#status').inner_text()} | page errors: {page_errors}"
     assert downloads, f"No PNG download event. Page errors: {page_errors}"
     stego = tmp_path / "stego.png"
