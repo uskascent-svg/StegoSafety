@@ -60,14 +60,20 @@ def browser_page(server):
 def test_text_roundtrip_wrong_password_and_inspection(browser_page, carrier, tmp_path):
     page = browser_page
     requests = []
+    page_errors = []
+    downloads = []
+    page.on("pageerror", lambda exc: page_errors.append(str(exc)))
+    page.on("download", lambda item: downloads.append(item))
     page.on("request", lambda request: requests.append((request.method, request.url)))
     page.locator("#image").set_input_files(str(carrier))
     page.locator("#password").fill(PASSWORD)
     page.locator("#message").fill("Browser-side round-trip 🔐")
-    with page.expect_download() as info:
-        page.get_by_role("button", name="Encrypt & hide in image").click()
+    page.get_by_role("button", name="Encrypt & hide in image").click()
+    page.wait_for_function("document.querySelector('#status').classList.contains('show')", timeout=45000)
+    assert "Success" in page.locator("#status").inner_text(), f"{page.locator('#status').inner_text()} | page errors: {page_errors}"
+    assert downloads, f"No PNG download event. Page errors: {page_errors}"
     stego = tmp_path / "stego.png"
-    info.value.save_as(stego)
+    downloads[-1].save_as(stego)
     assert decode_png(stego.read_bytes(), PASSWORD).data == "Browser-side round-trip 🔐".encode("utf-8")
 
     page.get_by_role("button", name="Extract").click()
@@ -104,10 +110,14 @@ def test_file_roundtrip_and_tamper_detection(browser_page, carrier, tmp_path):
     page.locator("#payloadType").select_option("file")
     page.locator("#payload").set_input_files(str(source))
     page.locator("#password").fill(PASSWORD)
-    with page.expect_download() as info:
-        page.get_by_role("button", name="Encrypt & hide in image").click()
+    downloads = []
+    page.on("download", lambda item: downloads.append(item))
+    page.get_by_role("button", name="Encrypt & hide in image").click()
+    page.wait_for_function("document.querySelector('#status').classList.contains('show')", timeout=45000)
+    assert "Success" in page.locator("#status").inner_text(), page.locator("#status").inner_text()
+    assert downloads, "No PNG download event"
     stego = tmp_path / "stego-file.png"
-    info.value.save_as(stego)
+    downloads[-1].save_as(stego)
 
     page.get_by_role("button", name="Extract").click()
     page.locator("#image").set_input_files(str(stego))
