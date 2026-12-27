@@ -125,10 +125,13 @@ def test_file_roundtrip_and_tamper_detection(browser_page, carrier, tmp_path):
     page.get_by_role("button", name="Extract").click()
     page.locator("#image").set_input_files(str(stego))
     page.locator("#password").fill(PASSWORD)
-    with page.expect_download() as recovered:
-        page.get_by_role("button", name="Decrypt & extract information").click()
+    recovered_downloads = []
+    page.on("download", lambda item: recovered_downloads.append(item))
+    page.get_by_role("button", name="Decrypt & extract information").click()
+    page.wait_for_function("document.querySelector('#status').innerText.includes('File recovered') || document.querySelector('#status').classList.contains('error')")
+    assert recovered_downloads, page.locator("#status").inner_text()
     output = tmp_path / "recovered.bin"
-    recovered.value.save_as(output)
+    recovered_downloads[-1].save_as(output)
     assert output.read_bytes() == source.read_bytes()
 
     img = Image.open(stego).convert("RGB")
