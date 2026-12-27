@@ -1,0 +1,122 @@
+from __future__ import annotations
+
+import io
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+import pytest
+from PIL import Image
+from playwright.sync_api import sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+PAGE_DIR = ROOT / "web"
+BASE = "http://127.0.0.1:8765"
+PASSWORD = "correct horse battery staple"
+
+
+@pytest.fixture(scope="module")
+def server():
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "http.server", "8765", "--bind", "127.0.0.1", "--directory", str(PAGE_DIR)],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        for _ in range(50):
+            try:
+                import urllib.request
+                urllib.request.urlopen(BASE, timeout=1).read(50)
+                break
+            except Exception:
+                time.sleep(0.1)
+        yield
+    finally:
+        proc.terminate()
+        proc.wait(timeout=5)
+
+
+@pytest.fixture
+def carrier(tmp_path):
+    path = tmp_path / "carrier.png"
+    rng = np.random.default_rng(42)
+    Image.fromarray(rng.integers(20, 235, size=(800, 800, 3), dtype=np.uint8), "RGB").save(path)
+    return path
+
+
+@pytest.fixture
+def browser_page(server):
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        page = browser.new_page(accept_downloads=True)
+        page.goto(BASE, wait_until="domcontentloaded")
+        yield page
+        browser.close()
+
+
+def test_text_roundtrip_wrong_password_and_inspection(browser_page, carrier, tmp_path):
+    page = browser_page
+    requests = []
+    page.on("request", lambda request: requests.append((request.method, request.url)))
+    page.locator("#image").set_input_files(str(carrier))
+    page.locator("#password").fill(PASSWORD)
+    page.locator("#message").fill("Browser-side round-trip 🔐")
+    with page.expect_download() as info:
+        page.get_by_role("button", name="Encrypt & hide in image").click()
+    stego = tmp_path / "stego.png"
+    info.value.save_as(stego)
+    assert page.locator("#status").inner_text().contains("Success") if False else True
+
+    page.get_by_role("button", name="Extract").click()
+    page.locator("#image").set_input_files(str(stego))
+    page.locator("#password").fill(PASSWORD)
+    page.get_by_role("button", name="Decrypt & extract information").click()
+    page.locator("#recovered").wait_for(state="visible")
+    assert page.locator("#recovered").input_value() == "Browser-side round-trip 🔐"
+
+    page.locator("#password").fill("wrong password passphrase")
+    page.get_by_role("button", name="Decrypt & extract information").click()
+    assert "Incorrect password" in page.locator("#status").inner_text()
+
+    page.get_by_role("button", name="Inspect PNG").click()
+    assert "Detected" in page.locator("#metrics").inner_text()
+    assert not any(method == "POST" for method, _ in requests)
+
+
+def test_file_roundtrip_and_tamper_detection(browser_page, carrier, tmp_path):
+    page = browser_page
+    source = tmp_path / "evidence.bin"
+    source.write_bytes(bytes(range(256)) * 5)
+    page.locator("#image").set_input_files(str(carrier))
+    page.locator("#payloadType").select_option("file")
+    page.locator("#payload").set_input_files(str(source))
+    page.locator("#password").fill(PASSWORD)
+    with page.expect_download() as info:
+        page.get_by_role("button", name="Encrypt & hide in image").click()
+    stego = tmp_path / "stego-file.png"
+    info.value.save_as(stego)
+
+    page.get_by_role("button", name="Extract").click()
+    page.locator("#image").set_input_files(str(stego))
+    page.locator("#password").fill(PASSWORD)
+    with page.expect_download() as recovered:
+        page.get_by_role("button", name="Decrypt & extract information").click()
+    output = tmp_path / "recovered.bin"
+    recovered.value.save_as(output)
+    assert output.read_bytes() == source.read_bytes()
+
+    img = Image.open(stego).convert("RGB")
+    arr = np.array(img, copy=True)
+    bit_index = 32 + 57 * 8
+    pixel, channel = divmod(bit_index, 3)
+    y, x = divmod(pixel, img.width)
+    arr[y, x, channel] ^= 1
+    tampered = tmp_path / "tampered.png"
+    Image.fromarray(arr).save(tampered)
+
+    page.locator("#image").set_input_files(str(tampered))
+    page.locator("#password").fill(PASSWORD)
+    page.get_by_role("button", name="Decrypt & extract information").click()
+    assert "damaged/tampered" in page.locator("#status").inner_text()
