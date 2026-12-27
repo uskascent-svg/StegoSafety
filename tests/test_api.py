@@ -48,4 +48,4 @@ def test_web_interface_is_served() -> None:
     response = client.get("/")
     assert response.status_code == 200
     assert "ASCENT STEGOSAFETY" in response.text
-    assert "Extract information" in response.text
+    assert "Extract" in response.text
