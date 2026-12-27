@@ -32,7 +32,7 @@ MAX_ACCEPTED_KDF_MEMORY_KIB = 256 * 1024
 MAX_ACCEPTED_KDF_TIME_COST = 6
 MAX_IMAGE_BYTES = 15 * 1024 * 1024
 MAX_IMAGE_PIXELS = 20_000_000
-MAX_PAYLOAD_BYTES = 4 * 1024 * 1024
+MAX_PAYLOAD_BYTES = 8 * 1024 * 1024
 MAX_METADATA_BYTES = 2048
 MIN_PASSWORD_LENGTH = 12
 AEAD_TAG_BYTES = 16
@@ -113,7 +113,7 @@ def _make_plaintext(data: bytes, metadata: dict[str, Any]) -> bytes:
         "filename": _clean_filename(str(metadata.get("filename", "recovered.bin"))),
         "media_type": _clean_media_type(str(metadata.get("media_type", "application/octet-stream"))),
     }
-    if safe_metadata["kind"] not in {"text", "file"}:
+    if safe_metadata["kind"] not in {"text", "file", "bundle"}:
         raise StegoSafetyError("Payload kind must be 'text' or 'file'.")
     encoded = json.dumps(safe_metadata, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     if len(encoded) > MAX_METADATA_BYTES:
@@ -136,7 +136,7 @@ def _parse_plaintext(plaintext: bytes) -> DecodedPayload:
             "filename": _clean_filename(str(metadata.get("filename", "recovered.bin"))),
             "media_type": _clean_media_type(str(metadata.get("media_type", "application/octet-stream"))),
         }
-        if safe["kind"] not in {"text", "file"}:
+        if safe["kind"] not in {"text", "file", "bundle"}:
             raise ValueError("unsupported payload kind")
     except (UnicodeDecodeError, json.JSONDecodeError, ValueError, TypeError) as exc:
         raise DecryptionError("Unable to recover payload metadata.") from exc
