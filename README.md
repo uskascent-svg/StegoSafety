@@ -1,37 +1,59 @@
 # ASCENT StegoSafety
 
-A browser-side, password-protected image vault. It encrypts text or a file with an Argon2id-derived XChaCha20-Poly1305 key, then embeds the authenticated ciphertext in a PNG using RGB least-significant-bit (LSB) steganography. The same password and exact output PNG recover the original information.
+A browser-side encrypted image vault for hiding and recovering text, files, and multi-file bundles inside PNG images.
 
-## Use the web app
+**Live application:** https://ascent-stegosafety.onrender.com  
+**Source code:** https://github.com/uskascent-svg/StegoSafety
 
-Open the live app: https://ascent-stegosafety.onrender.com Select one of the three modes:
+## What it does
 
-- **Hide:** choose an opaque PNG, enter text or select a file, set one passphrase, and download the encrypted PNG.
-- **Extract:** upload that exact PNG and enter the same passphrase. Text is displayed; files are downloaded with their original filename; ZIP bundles are downloaded as one archive.
-- **Inspect PNG:** view dimensions, estimated payload capacity, envelope size and whether the StegoSafety v1 marker is present. Hide and Extract also report local Argon2id and total-processing timings. This is a format check, not a general steganography detector.
+- **Hide text:** encrypt a message and embed it in an opaque PNG.
+- **Hide a file:** protect a single file of any format.
+- **Hide multiple files:** package up to 50 files into a ZIP archive, then encrypt and embed it.
+- **Extract:** recover text or download the original file / ZIP using the same passphrase and the exact PNG downloaded by StegoSafety.
+- **Inspect PNG:** view image dimensions, estimated capacity, envelope size and whether the StegoSafety v1 marker is present.
 
-The browser performs key derivation, encryption/decryption, and pixel processing locally. The image, password and secret payload are not submitted to an ASCENT API. The static host serves the page and does not receive the form contents. The page loads pinned libsodium and JSZip bundles from jsDelivr; the browser therefore needs network access to that CDN for cryptographic functions.
+## Security design
 
-## Cryptographic format
+- Argon2id passphrase-based key derivation (64 MiB memory, 3 iterations, one lane; random 16-byte salt).
+- XChaCha20-Poly1305 authenticated encryption (random 24-byte nonce).
+- Versioned envelope with bounded KDF parameters; the header is authenticated as AEAD additional data.
+- RGB PNG least-significant-bit (LSB) embedding.
+- NFC-normalized passphrase; minimum 12 characters and maximum 1024 UTF-8 bytes.
+- Image, passphrase and secret payload are processed locally in the browser and are not submitted to an ASCENT API.
+- The browser loads pinned libsodium and JSZip modules from jsDelivr, so a network connection to that CDN is required.
 
-- Argon2id, 64 MiB memory, 3 iterations, one lane; 16-byte random salt.
-- XChaCha20-Poly1305 authenticated encryption; 24-byte random nonce.
-- Versioned envelope with KDF/cipher identifiers and bounded KDF parameters.
-- The header is authenticated as AEAD additional data.
-- No recipient key-pair, signing-key setup, global key, or account is required.
-- NFC-normalized passphrase; minimum 12 characters; maximum 1024 UTF-8 bytes.
+## Test coverage
 
-## Limits and compatibility
+GitHub Actions runs the automated test suite. The browser end-to-end coverage includes:
 
-- PNG only; opaque images only in the browser app; 15 MiB carrier; 20 million pixels; 8 MiB payload ceiling (the carrier's actual LSB capacity may be lower). The browser accepts arbitrary single-file formats and up to 50 files in a compressed ZIP bundle, including PDF, Office documents, images, audio, video, JSON, CSV, source code and existing archives.
-- Preserve the downloaded PNG unchanged. JPEG conversion, resizing, recompression, transparency transformations, and social-media processing may destroy embedded data.
-- LSB steganography is not invisible to forensic analysis. Encryption protects confidentiality and integrity; it does not make the existence of a payload undetectable.
+- Text encryption and extraction after a full page reload.
+- Single-file encryption and byte-for-byte recovery.
+- Multi-file ZIP bundle encryption and recovery.
+- Wrong-passphrase rejection.
+- Tampered-payload authentication failure.
+- Compatibility between browser extraction and the Python v1 format.
+- Verification that the browser does not POST the image, password or payload to an ASCENT API.
+
+The latest extraction regression runs completed successfully:
+- [Run 47 — extract form validation fix](https://github.com/uskascent-svg/StegoSafety/actions/runs/52162842169)
+- [Run 48 — reload extraction regression](https://github.com/uskascent-svg/StegoSafety/actions/runs/52162846745)
+
+Automated Chromium tests are not a substitute for testing on every mobile browser. Cross-device Android validation is still in progress.
+
+## Limits and safe use
+
+- PNG only; opaque images only in the browser app.
+- Carrier limit: 15 MiB and 20 megapixels.
+- Payload ceiling: 8 MiB; actual capacity depends on the carrier image dimensions.
+- Preserve the exact downloaded PNG. Resizing, JPEG conversion, recompression, transparency changes or social-media processing can destroy embedded data.
+- LSB steganography does not make a payload invisible to forensic analysis.
 - Losing the passphrase means the payload cannot be recovered.
-- Use a strong, unique passphrase. Do not use the tool to conceal malware, exfiltrate data, bypass monitoring, or evade forensic investigation.
+- This project has not undergone a formal independent cryptographic or steganographic audit. Do not treat it as a certified or production-audited security product.
 
 ## Local Python engine and API
 
-The repository also retains the Python engine, CLI and FastAPI endpoints for local development and compatibility tests. The public browser app does not call these endpoints.
+The repository also retains a Python engine, CLI and FastAPI endpoints for local development and compatibility tests. The public browser app does not call these endpoints.
 
 Windows PowerShell:
 
@@ -56,4 +78,4 @@ uvicorn stegosafety.api:app --host 127.0.0.1 --port 8000
 - POST /api/v1/decode
 - POST /api/v1/inspect
 
-The API remains locked by default. Remote API use requires a bearer token plus TLS, rate limiting, request limits and a security review. This MVP has not undergone a formal cryptographic or steganographic audit.
+The API remains locked by default. Remote API use requires a bearer token plus TLS, rate limiting, request limits and a security review.
