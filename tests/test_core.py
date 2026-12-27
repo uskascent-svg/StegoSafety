@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import io
+import zipfile
 import numpy as np
 import pytest
 from PIL import Image
@@ -66,3 +67,25 @@ def test_ciphertext_tampering_is_rejected() -> None:
     Image.fromarray(array).save(output, format="PNG")
     with pytest.raises(DecryptionError):
         decode_png(output.getvalue(), PASSWORD)
+
+
+
+def test_multi_file_bundle_round_trip_preserves_archive_bytes() -> None:
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as bundle:
+        bundle.writestr("notes/readme.txt", "ASCENT bundle test")
+        bundle.writestr("data/sample.json", '{"secure": true}')
+        bundle.writestr("media/pixel.bin", bytes(range(64)))
+    source = archive.getvalue()
+    stego, stats = encode_png(
+        make_png(), source, PASSWORD,
+        {"kind": "bundle", "filename": "ascent-stegosafety-bundle.zip", "media_type": "application/zip"},
+    )
+    recovered = decode_png(stego, PASSWORD)
+    assert recovered.data == source
+    assert recovered.metadata["kind"] == "bundle"
+    assert recovered.metadata["media_type"] == "application/zip"
+    assert stats["payload_bytes"] == len(source)
+    with zipfile.ZipFile(io.BytesIO(recovered.data)) as bundle:
+        assert bundle.namelist() == ["notes/readme.txt", "data/sample.json", "media/pixel.bin"]
+        assert bundle.read("data/sample.json") == b'{"secure": true}'
