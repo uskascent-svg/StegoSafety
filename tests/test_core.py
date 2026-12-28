@@ -118,7 +118,6 @@ def test_synthetic_v1_length_prefix_leading_0x02_is_not_byte_dispatched() -> Non
     with pytest.raises(InvalidStegoImageError, match="Corrupt/ambiguous StegoSafety header"):
         decode_png(output.getvalue(), PASSWORD)
 
-    
 def test_legacy_v1_envelope_remains_decodable() -> None:
     import os
     from stegosafety.core import (
