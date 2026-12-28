@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from stegosafety.core import CapacityError, DecryptionError, decode_png, encode_png, inspect_png
+from stegosafety.core import CapacityError, DecryptionError, InvalidStegoImageError, V2_SENTINEL, MAX_V1_ENVELOPE_BYTES, decode_png, encode_png, inspect_png
 
 PASSWORD = "correct horse battery staple"
 
@@ -89,3 +89,24 @@ def test_multi_file_bundle_round_trip_preserves_archive_bytes() -> None:
     with zipfile.ZipFile(io.BytesIO(recovered.data)) as bundle:
         assert bundle.namelist() == ["notes/readme.txt", "data/sample.json", "media/pixel.bin"]
         assert bundle.read("data/sample.json") == b'{"secure": true}'
+
+
+def test_v2_sentinel_margin_is_above_maximum_v1_capacity() -> None:
+    assert V2_SENTINEL > MAX_V1_ENVELOPE_BYTES
+
+
+def test_v2_sentinel_round_trip() -> None:
+    from stegosafety.core import _open_png, _extract_v2_envelope
+    stego, _ = encode_png(make_png(), b"V2 authenticated metadata", PASSWORD, {"kind": "text"})
+    envelope = _extract_v2_envelope(_open_png(stego))
+    assert envelope[4] == 2
+    assert decode_png(stego, PASSWORD).data == b"V2 authenticated metadata"
+
+
+def test_synthetic_v1_length_prefix_leading_0x02_is_not_byte_dispatched() -> None:
+    from stegosafety.core import LENGTH_PREFIX
+    synthetic = LENGTH_PREFIX.pack(0x02000000)
+    assert synthetic[0] == 0x02
+    assert LENGTH_PREFIX.unpack(synthetic)[0] > MAX_V1_ENVELOPE_BYTES
+    with pytest.raises(InvalidStegoImageError, match="corrupt/ambiguous header"):
+        decode_png(make_png(32, 32), PASSWORD)
