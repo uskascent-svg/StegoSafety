@@ -108,5 +108,12 @@ def test_synthetic_v1_length_prefix_leading_0x02_is_not_byte_dispatched() -> Non
     synthetic = LENGTH_PREFIX.pack(0x02000000)
     assert synthetic[0] == 0x02
     assert LENGTH_PREFIX.unpack(synthetic)[0] > MAX_V1_ENVELOPE_BYTES
-    with pytest.raises(InvalidStegoImageError, match="corrupt/ambiguous header"):
-        decode_png(make_png(32, 32), PASSWORD)
+    carrier = Image.open(io.BytesIO(make_png(32, 32))).convert("RGB")
+    pixels = np.array(carrier, copy=True).reshape(-1)
+    bits = np.unpackbits(np.frombuffer(synthetic, dtype=np.uint8), bitorder="big")
+    pixels[:32] = (pixels[:32] & 0xFE) | bits
+    carrier = Image.fromarray(pixels.reshape(32, 32, 3))
+    output = io.BytesIO()
+    carrier.save(output, format="PNG")
+    with pytest.raises(InvalidStegoImageError, match="Corrupt/ambiguous StegoSafety header"):
+        decode_png(output.getvalue(), PASSWORD)
