@@ -36,6 +36,9 @@ MAX_PAYLOAD_BYTES = 8 * 1024 * 1024
 MAX_METADATA_BYTES = 2048
 MIN_PASSWORD_LENGTH = 12
 AEAD_TAG_BYTES = 16
+V2_SENTINEL = 0xFFFFFFFF
+MAX_V1_ENVELOPE_BYTES = (MAX_IMAGE_PIXELS * 3) // 8 - LENGTH_PREFIX.size
+assert V2_SENTINEL > MAX_V1_ENVELOPE_BYTES, "V2 sentinel collides with maximum V1 capacity"
 
 
 class StegoSafetyError(Exception):
@@ -205,6 +208,41 @@ def _extract_envelope(image_bytes: bytes) -> tuple[Image.Image, bytes]:
     return image, envelope
 
 
+def _extract_v2_envelope(image: Image.Image) -> bytes:
+    rgb = np.asarray(image, dtype=np.uint8)[:, :, :3].reshape(-1)
+    if rgb.size < 64:
+        raise InvalidStegoImageError("Corrupt/ambiguous StegoSafety header.")
+    sentinel = np.packbits(rgb[:32] & 1, bitorder="big").tobytes()
+    if LENGTH_PREFIX.unpack(sentinel)[0] != V2_SENTINEL:
+        raise InvalidStegoImageError("Corrupt/ambiguous StegoSafety header.")
+    length_data = np.packbits(rgb[32:64] & 1, bitorder="big").tobytes()
+    length = LENGTH_PREFIX.unpack(length_data)[0]
+    maximum = rgb.size // 8 - 2 * LENGTH_PREFIX.size
+    if length < HEADER.size + AEAD_TAG_BYTES or length > maximum:
+        raise InvalidStegoImageError("Corrupt/ambiguous StegoSafety header.")
+    end = 64 + length * 8
+    if end > rgb.size:
+        raise InvalidStegoImageError("Corrupt/ambiguous StegoSafety header: truncated V2 envelope.")
+    envelope = np.packbits(rgb[64:end] & 1, bitorder="big").tobytes()
+    if len(envelope) != length or envelope[:4] != MAGIC or envelope[4] != 2:
+        raise InvalidStegoImageError("Corrupt/ambiguous StegoSafety header.")
+    return envelope
+
+
+def _embed_v2(image: Image.Image, envelope: bytes) -> bytes:
+    frame = LENGTH_PREFIX.pack(V2_SENTINEL) + LENGTH_PREFIX.pack(len(envelope)) + envelope
+    bits = np.unpackbits(np.frombuffer(frame, dtype=np.uint8), bitorder="big")
+    array = np.array(image, dtype=np.uint8, copy=True)
+    rgb = array[:, :, :3].copy().reshape(-1)
+    if bits.size > rgb.size:
+        raise CapacityError("Payload is too large for this image. Choose a larger PNG or a smaller payload.")
+    rgb[:bits.size] = (rgb[:bits.size] & 0xFE) | bits
+    array[:, :, :3] = rgb.reshape(image.height, image.width, 3)
+    output = io.BytesIO()
+    Image.fromarray(array).save(output, format="PNG", optimize=False)
+    return output.getvalue()
+
+
 def encode_png(image_bytes: bytes, payload: bytes, password: str, metadata: dict[str, Any] | None = None) -> tuple[bytes, dict[str, int]]:
     """Encrypt a payload, embed it in a PNG, and return PNG bytes plus usage stats."""
     image = _open_png(image_bytes)
@@ -212,23 +250,30 @@ def encode_png(image_bytes: bytes, payload: bytes, password: str, metadata: dict
         raise StegoSafetyError("Payload must be bytes.")
     plain = _make_plaintext(payload, metadata or {})
     required = HEADER.size + len(plain) + AEAD_TAG_BYTES
-    available = _capacity_bytes(image)
+    available = _capacity_bytes(image) - LENGTH_PREFIX.size
     if required > available:
         raise CapacityError(f"Image capacity is {available} bytes, but this payload needs {required} bytes.")
     _password_bytes(password)
     salt, nonce = os.urandom(16), os.urandom(24)
-    header = HEADER.pack(MAGIC, FORMAT_VERSION, KDF_ID_ARGON2ID, CIPHER_ID_XCHACHA20_POLY1305, 0,
+    header = HEADER.pack(MAGIC, 2, KDF_ID_ARGON2ID, CIPHER_ID_XCHACHA20_POLY1305, 0,
                          salt, nonce, KDF_MEMORY_KIB, KDF_TIME_COST, KDF_PARALLELISM)
     key = _derive_key(password, salt, KDF_MEMORY_KIB, KDF_TIME_COST, KDF_PARALLELISM)
     envelope = header + aead_encrypt(plain, header, nonce, key)
-    return _embed(image, envelope), {
+    return _embed_v2(image, envelope), {
         "capacity_bytes": available, "envelope_bytes": len(envelope), "payload_bytes": len(payload),
     }
 
 
 def decode_png(image_bytes: bytes, password: str) -> DecodedPayload:
     """Extract, authenticate, and decrypt a StegoSafety payload from a PNG."""
-    _, envelope = _extract_envelope(image_bytes)
+    try:
+        _, envelope = _extract_envelope(image_bytes)
+    except InvalidStegoImageError:
+        image = _open_png(image_bytes)
+        try:
+            envelope = _extract_v2_envelope(image)
+        except InvalidStegoImageError as exc:
+            raise InvalidStegoImageError("Corrupt/ambiguous StegoSafety header: neither V1 nor V2 framing is valid.") from exc
     if len(envelope) < HEADER.size + AEAD_TAG_BYTES:
         raise InvalidStegoImageError("Embedded payload is incomplete.")
     try:
@@ -236,7 +281,7 @@ def decode_png(image_bytes: bytes, password: str) -> DecodedPayload:
          memory_kib, time_cost, parallelism) = HEADER.unpack(envelope[:HEADER.size])
     except struct.error as exc:
         raise InvalidStegoImageError("Embedded payload header is invalid.") from exc
-    if (magic != MAGIC or version != FORMAT_VERSION or kdf_id != KDF_ID_ARGON2ID
+    if (magic != MAGIC or version not in (1, 2) or kdf_id != KDF_ID_ARGON2ID
             or cipher_id != CIPHER_ID_XCHACHA20_POLY1305 or flags != 0):
         raise InvalidStegoImageError("This StegoSafety payload version or algorithm is not supported.")
     header, ciphertext = envelope[:HEADER.size], envelope[HEADER.size:]
