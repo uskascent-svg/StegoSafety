@@ -294,25 +294,37 @@ def decode_png(image_bytes: bytes, password: str) -> DecodedPayload:
 
 
 def inspect_png(image_bytes: bytes) -> dict[str, Any]:
-    """Inspect PNG dimensions/capacity and check for this format's envelope marker only."""
+    """Inspect PNG dimensions/capacity and check for a supported envelope marker."""
     image = _open_png(image_bytes)
     capacity = _capacity_bytes(image)
     rgb = np.asarray(image, dtype=np.uint8)[:, :, :3].reshape(-1)
-    supported, envelope_length = False, 0
+    supported, envelope_length, detected_version = False, 0, None
     if rgb.size >= 32:
-        length_data = np.packbits(rgb[:32] & 1, bitorder="big").tobytes()
-        envelope_length = LENGTH_PREFIX.unpack(length_data)[0]
-        max_embeddable = rgb.size // 8 - LENGTH_PREFIX.size
-        if HEADER.size <= envelope_length <= max_embeddable and rgb.size >= 32 + HEADER.size * 8:
-            header_bytes = np.packbits(rgb[32:32 + HEADER.size * 8] & 1, bitorder="big").tobytes()
+        prefix = np.packbits(rgb[:32] & 1, bitorder="big").tobytes()
+        prefix_value = LENGTH_PREFIX.unpack(prefix)[0]
+        if prefix_value == V2_SENTINEL and rgb.size >= 64:
+            length_data = np.packbits(rgb[32:64] & 1, bitorder="big").tobytes()
+            envelope_length = LENGTH_PREFIX.unpack(length_data)[0]
+            offset = 64
+            maximum = rgb.size // 8 - 2 * LENGTH_PREFIX.size
+            expected_version = 2
+        else:
+            envelope_length = prefix_value
+            offset = 32
+            maximum = rgb.size // 8 - LENGTH_PREFIX.size
+            expected_version = 1
+        if HEADER.size <= envelope_length <= maximum and rgb.size >= offset + HEADER.size * 8:
+            header_bytes = np.packbits(rgb[offset:offset + HEADER.size * 8] & 1, bitorder="big").tobytes()
             try:
                 magic, version = struct.unpack(">4sB", header_bytes[:5])
-                supported = magic == MAGIC and version == FORMAT_VERSION
+                supported = magic == MAGIC and version == expected_version
+                detected_version = version if supported else None
             except struct.error:
                 supported = False
     return {
         "format": "PNG", "width": image.width, "height": image.height,
         "capacity_bytes": capacity, "supported_stegosafety_envelope_found": supported,
         "envelope_bytes": envelope_length if supported else None,
-        "note": "This checks only for the ASCENT StegoSafety v1 marker; it is not a general steganography detector.",
+        "version": detected_version,
+        "note": "This checks only for an ASCENT StegoSafety v1/v2 marker; it is not a general steganography detector.",
     }
