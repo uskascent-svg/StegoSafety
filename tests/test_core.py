@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from stegosafety.core import CapacityError, DecryptionError, decode_png, encode_png, inspect_png
+from stegosafety.core import CapacityError, DecryptionError, InvalidStegoImageError, V2_SENTINEL, MAX_V1_ENVELOPE_BYTES, decode_png, encode_png, inspect_png
 
 PASSWORD = "correct horse battery staple"
 
@@ -89,3 +89,50 @@ def test_multi_file_bundle_round_trip_preserves_archive_bytes() -> None:
     with zipfile.ZipFile(io.BytesIO(recovered.data)) as bundle:
         assert bundle.namelist() == ["notes/readme.txt", "data/sample.json", "media/pixel.bin"]
         assert bundle.read("data/sample.json") == b'{"secure": true}'
+
+
+def test_v2_sentinel_margin_is_above_maximum_v1_capacity() -> None:
+    assert V2_SENTINEL > MAX_V1_ENVELOPE_BYTES
+
+
+def test_v2_sentinel_round_trip() -> None:
+    from stegosafety.core import _open_png, _extract_v2_envelope
+    stego, _ = encode_png(make_png(), b"V2 authenticated metadata", PASSWORD, {"kind": "text"})
+    envelope = _extract_v2_envelope(_open_png(stego))
+    assert envelope[4] == 2
+    assert decode_png(stego, PASSWORD).data == b"V2 authenticated metadata"
+
+
+def test_synthetic_v1_length_prefix_leading_0x02_is_not_byte_dispatched() -> None:
+    from stegosafety.core import LENGTH_PREFIX
+    synthetic = LENGTH_PREFIX.pack(0x02000000)
+    assert synthetic[0] == 0x02
+    assert LENGTH_PREFIX.unpack(synthetic)[0] > MAX_V1_ENVELOPE_BYTES
+    carrier = Image.open(io.BytesIO(make_png(32, 32))).convert("RGB")
+    pixels = np.array(carrier, copy=True).reshape(-1)
+    bits = np.unpackbits(np.frombuffer(synthetic, dtype=np.uint8), bitorder="big")
+    pixels[:32] = (pixels[:32] & 0xFE) | bits
+    carrier = Image.fromarray(pixels.reshape(32, 32, 3))
+    output = io.BytesIO()
+    carrier.save(output, format="PNG")
+    with pytest.raises(InvalidStegoImageError, match="Corrupt/ambiguous StegoSafety header"):
+        decode_png(output.getvalue(), PASSWORD)
+
+def test_legacy_v1_envelope_remains_decodable() -> None:
+    import os
+    from stegosafety.core import (
+        HEADER, KDF_MEMORY_KIB, KDF_TIME_COST, KDF_PARALLELISM,
+        KDF_ID_ARGON2ID, CIPHER_ID_XCHACHA20_POLY1305, MAGIC,
+        _make_plaintext, _derive_key, _embed, aead_encrypt,
+    )
+    image = Image.open(io.BytesIO(make_png())).convert("RGB")
+    salt, nonce = os.urandom(16), os.urandom(24)
+    header = HEADER.pack(
+        MAGIC, 1, KDF_ID_ARGON2ID, CIPHER_ID_XCHACHA20_POLY1305, 0,
+        salt, nonce, KDF_MEMORY_KIB, KDF_TIME_COST, KDF_PARALLELISM,
+    )
+    plaintext = _make_plaintext(b"legacy V1 fixture", {"kind": "text"})
+    key = _derive_key(PASSWORD, salt, KDF_MEMORY_KIB, KDF_TIME_COST, KDF_PARALLELISM)
+    envelope = header + aead_encrypt(plaintext, header, nonce, key)
+    legacy_png = _embed(image, envelope)
+    assert decode_png(legacy_png, PASSWORD).data == b"legacy V1 fixture"
