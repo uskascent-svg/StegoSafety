@@ -117,3 +117,23 @@ def test_synthetic_v1_length_prefix_leading_0x02_is_not_byte_dispatched() -> Non
     carrier.save(output, format="PNG")
     with pytest.raises(InvalidStegoImageError, match="Corrupt/ambiguous StegoSafety header"):
         decode_png(output.getvalue(), PASSWORD)
+
+    
+def test_legacy_v1_envelope_remains_decodable() -> None:
+    import os
+    from stegosafety.core import (
+        HEADER, KDF_MEMORY_KIB, KDF_TIME_COST, KDF_PARALLELISM,
+        KDF_ID_ARGON2ID, CIPHER_ID_XCHACHA20_POLY1305, MAGIC,
+        _make_plaintext, _derive_key, _embed, aead_encrypt,
+    )
+    image = Image.open(io.BytesIO(make_png())).convert("RGB")
+    salt, nonce = os.urandom(16), os.urandom(24)
+    header = HEADER.pack(
+        MAGIC, 1, KDF_ID_ARGON2ID, CIPHER_ID_XCHACHA20_POLY1305, 0,
+        salt, nonce, KDF_MEMORY_KIB, KDF_TIME_COST, KDF_PARALLELISM,
+    )
+    plaintext = _make_plaintext(b"legacy V1 fixture", {"kind": "text"})
+    key = _derive_key(PASSWORD, salt, KDF_MEMORY_KIB, KDF_TIME_COST, KDF_PARALLELISM)
+    envelope = header + aead_encrypt(plaintext, header, nonce, key)
+    legacy_png = _embed(image, envelope)
+    assert decode_png(legacy_png, PASSWORD).data == b"legacy V1 fixture"
