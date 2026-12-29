@@ -15,6 +15,8 @@ A browser-side encrypted image vault for hiding and recovering text, files, and 
 
 ## Security design
 
+See [SECURITY.md](SECURITY.md) for the security policy, responsible-use guidance and known limitations.
+
 - Argon2id passphrase-based key derivation (64 MiB memory, 3 iterations, one lane; random 16-byte salt).
 - XChaCha20-Poly1305 authenticated encryption (random 24-byte nonce).
 - Versioned envelope with bounded KDF parameters; the header is authenticated as AEAD additional data.
