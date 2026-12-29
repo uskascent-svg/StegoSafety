@@ -22,7 +22,7 @@ dependencies = [
 stegosafety = "stegosafety.cli:main"
 
 [tool.setuptools.packages.find]
-include = ["stegosafety*"]
+include = ["stegosafety*", "stegosafety_taskkit*"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]

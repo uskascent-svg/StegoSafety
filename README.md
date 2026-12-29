@@ -81,3 +81,9 @@ uvicorn stegosafety.api:app --host 127.0.0.1 --port 8000
 - POST /api/v1/inspect
 
 The API remains locked by default. Remote API use requires a bearer token plus TLS, rate limiting, request limits and a security review.
+
+## Consent-based PNG task descriptors
+
+The Hide tab includes a **Consent-based task descriptor** option. It embeds a structured, encrypted task manifest in the PNG using the existing v1 PNG engine. During extraction, the recipient sees a task preview and must explicitly approve it. The browser supports two built-in actions only: display a message, or download a new text note. The PNG does not execute code when opened in an ordinary image viewer.
+
+The local Python recipient agent and packer are available in the `stegosafety_taskkit` package. See [INTEGRATION.md](INTEGRATION.md) for usage and limitations. Arbitrary shell commands, scripts, hidden execution and consent bypass are intentionally unsupported.
