@@ -20,3 +20,19 @@ def test_rejects_path_traversal(name):
     with pytest.raises(TaskError): validate_manifest(raw)
 def test_rejects_oversized_manifest():
     with pytest.raises(TaskError): validate_manifest(b"x"*(64*1024+1))
+
+def test_task_manifest_round_trips_through_existing_png_engine():
+    import io
+    import numpy as np
+    from PIL import Image
+    from stegosafety.core import encode_png, decode_png
+    source = io.BytesIO()
+    Image.fromarray(np.full((900, 900, 3), 128, dtype=np.uint8)).save(source, format="PNG")
+    manifest = make_manifest("create_note", "Approved recipient note", "note.txt")
+    encoded, stats = encode_png(source.getvalue(), manifest, "correct horse battery staple",
+        {"kind": "file", "filename": "ascent-task.json", "media_type": "application/json"})
+    decoded = decode_png(encoded, "correct horse battery staple")
+    assert decoded.data == manifest
+    assert decoded.metadata["filename"] == "ascent-task.json"
+    assert decoded.metadata["media_type"] == "application/json"
+    assert stats["payload_bytes"] == len(manifest)
